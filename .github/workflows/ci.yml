@@ -1,0 +1,41 @@
+name: ci
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+  statuses: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: tests
+        run: python3 -m unittest discover -s tests
+  avis:
+    # Chaque commit du lot doit porter un statut "avis-go" au sha exact (poste par un relecteur, jamais par ce job).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: avis au sha exact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          if [ "$EVENT" = merge_group ]; then
+            shas=$(git rev-list --no-merges "$GROUP_BASE..$GROUP_HEAD")
+          else
+            shas=$PR_HEAD
+          fi
+          for s in $shas; do
+            ok=$(gh api "repos/${{ github.repository }}/commits/$s/statuses" --jq '[.[] | select(.context=="avis-go" and .state=="success")] | length')
+            echo "$s avis=$ok"
+            [ "$ok" -ge 1 ] || { echo "pas d'avis au sha $s"; exit 1; }
+          done
